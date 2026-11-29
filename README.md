@@ -7,7 +7,8 @@ English | [中文](README.zh-CN.md)
 - **`skill_generate`** — the primary tool. Takes `name`, a trigger-bearing `description`, `whenToUse`, a `procedure` step list, optional `references`/`scripts`, a body language (`en` / `zh`), and a lint gate (`strict`, off by default). Produces a complete, lint-clean bundle. Dry run by default; `confirm: true` writes atomically; an existing directory is refused unless `force: true`.
 - **`skill_lint`** — one skill, one root, or every discovered skill, with `error` / `warn` / `info` problems and a concrete fix hint for each.
 - **`skill_scaffold`** (deprecated) — a minimal empty skeleton at `<directory>/<name>/SKILL.md`. Kept for compatibility; use `skill_generate` for real content.
-- **Skills panel** — a `conversation.view` tab with two zones: a generator (spec → preview files + lint → write) and the discovered-skill catalog with per-skill problems.
+- **Skills panel** — a `conversation.view` tab with two zones: a generator (spec → preview files + lint → write) and the discovered-skill catalog with per-skill problems, including a "Load in new session" action.
+- **New-session skill loader** — a skills dropdown in the composer (`conversation.input.left`) with search and root grouping. Choosing a skill inserts its load prompt into the draft; it never sends the message. When the composer cannot be written, it degrades to copying the prompt to the clipboard.
 - **Bundled skill** — `skills/skill-authoring/SKILL.md`, a ready-to-install guide to designing high-quality skills (with `references/checklist.md` and `references/examples.md`).
 
 ## Why generation first
@@ -146,9 +147,57 @@ For real content use `skill_generate`; this deprecated tool exists for the "just
 The Web client half registers a `conversation.view` tab ("Skills" / "技能") with two zones:
 
 1. **Generate** — a form for name, description, when-to-use lines, procedure lines, language, skills root, an optional `references/example.md`, and a strict-mode toggle. Preview calls `skillLint/generatePreview` and shows every planned file plus its lint report. Write asks for confirmation (the dialog lists the skill directory, every file path, and the file count) and only then calls `skillLint/generateWrite` with `confirm: true`, which re-runs the lint gate and writes atomically; the existing-skill list refreshes afterward. Cancelling the dialog sends no request.
-2. **Existing skills** — calls `skillLint/snapshot` and re-discovers and re-lints on every refresh, so it never shows a stale catalog. Click a row to expand every problem with its hint.
+2. **Existing skills** — calls `skillLint/snapshot` and re-discovers and re-lints on every refresh, so it never shows a stale catalog. Click a row to expand every problem with its hint. The expanded row also has **Load in new session**, which stages the skill chip in the composer's loader and copies the load prompt; it never sends anything.
 
 If the Host half is not loaded yet, the panel shows an explicit restart hint instead of a raw transport error.
+
+## New-session skill loader
+
+The composer gets a **Skills** dropdown from the list slot `conversation.input.left` (next to the attach button). It lists every discoverable skill grouped by root:
+
+| Group | Root | Priority |
+|---|---|---|
+| Project · `.dsh/skills` | `<project>/.dsh/skills` | 100 |
+| Project · `.agents/skills` | `<project>/.agents/skills` | 200 |
+| Custom skill roots | plugin `skillRoots` | 300 |
+| User · `$DSH_HOME/skills` | `$DSH_HOME/skills` | 400 |
+| User · `~/.agents/skills` | `~/.agents/skills` | 500 |
+
+The picker has a search box that filters by name, title, or description, shows the first line of each description, and has explicit loading / empty / failure states. Data comes from the Host RPC `skillKit/listSkills`, which reuses the same discovery contract as `skill_lint` and returns a grouped list:
+
+```jsonc
+{
+  "ok": true,
+  "cwd": "E:\\project",
+  "skills": [{
+    "name": "release-notes",
+    "title": "Release Notes",
+    "description": "Draft release notes from merged pull requests. Use when ...",
+    "descriptionFirstLine": "Draft release notes from merged pull requests. Use when ...",
+    "dir": "E:\\project\\.dsh\\skills\\release-notes",
+    "path": "E:\\project\\.dsh\\skills\\release-notes\\SKILL.md",
+    "root": "E:\\project\\.dsh\\skills",
+    "source": "project-dsh",
+    "rank": 100,
+    "bodyChars": 1842,
+    "flat": false
+  }],
+  "groups": [{ "source": "project-dsh", "path": "...", "count": 1, "exists": true, "skills": [] }],
+  "roots": [],
+  "errors": [],
+  "truncated": false
+}
+```
+
+A discovery failure is never thrown at the client: unreadable roots land in `errors`, and when no skill is usable the result is `{ "ok": false, "skills": [], "reason": "..." }` so the picker shows one readable empty state.
+
+### What selection does
+
+1. **Insert** — an invisible bridge registered in `conversation.input.dock` captures the standard `inputActions` props (`captureInsertion`, `insertText`, `setDraft`, `submit`, ...). Selecting a skill calls `insertText` at the caret, so the prompt is appended to the current draft and an existing draft is preserved. `submit` is never called: the user still presses send.
+2. **Copy** — if the write bridge is unavailable or the session is frozen, the prompt is copied to the clipboard instead and a short status line says so.
+3. **Stage** — the selected skill stays visible as a chip next to the dropdown; clicking the chip copies its prompt again, and `×` clears it.
+
+The prompt is bilingual and includes the skill name plus its description, so the model can decide to load the skill and follow its procedure. Nothing is sent automatically and no session is started automatically. The picker is rendered only where the composer is (an active conversation, including a fresh one), not on the empty hero screen.
 
 ## Install the bundled `skill-authoring` skill
 
@@ -217,7 +266,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` runs 55 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), and the lint gate (errors always block, warnings only in strict mode, infos never).
+`node --test` runs 64 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
 
 ## Publish
 

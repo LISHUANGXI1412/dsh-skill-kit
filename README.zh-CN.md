@@ -7,7 +7,8 @@
 - **`skill_generate`** —— 主力工具。接收 `name`、带触发词的 `description`、`whenToUse`、`procedure` 步骤数组、可选的 `references` / `scripts`、正文语言（`en` / `zh`）以及 lint 闸门模式（`strict`，默认关闭），生成完整、lint 零问题的技能目录。默认试运行；`confirm: true` 才原子落盘；目标已存在时除非 `force: true` 否则拒绝覆盖。
 - **`skill_lint`** —— 可检查单个技能、单个根目录或全部已发现技能，输出 `error` / `warn` / `info` 三级问题，每条都带具体修复建议。
 - **`skill_scaffold`**（已废弃）—— 只需要空骨架时，在 `<directory>/<name>/SKILL.md` 生成最小结构。仅为兼容保留；有实际内容请用 `skill_generate`。
-- **技能面板** —— `conversation.view` 标签页分为两区：生成器（spec → 预览文件与 lint → 写入）和已发现技能列表。
+- **技能面板** —— `conversation.view` 标签页分为两区：生成器（spec → 预览文件与 lint → 写入）和已发现技能列表；展开行里有「加载到新会话」入口。
+- **新会话技能加载器** —— 输入框左侧（`conversation.input.left`）的技能下拉框，支持搜索并按根目录分组。选中技能会把加载提示词插入草稿，绝不自动发送；输入框无法写入时退化为复制提示词到剪贴板。
 - **随包技能** —— `skills/skill-authoring/SKILL.md`，一份可直接安装的「如何设计高质量技能」指南（附 `references/checklist.md` 与 `references/examples.md`）。
 
 ## 为什么以生成为主
@@ -126,9 +127,57 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 Web 客户端注册 `conversation.view` 标签页（「技能」/「Skills」），分为两区：
 
 1. **生成** —— 表单填写名称、描述、何时使用（每行一条）、步骤（每行一步）、语言、技能根目录、是否附带 `references/example.md`，以及严格模式开关。预览调用 `skillLint/generatePreview`，展示将写入的每个文件及其 lint 结果；写入会先弹确认框（列出技能目录、每个文件路径与文件数量），确认后才带 `confirm: true` 调用 `skillLint/generateWrite`，它再跑一次 lint 闸门后原子落盘，并刷新下方技能列表。取消确认框不会发出任何请求。
-2. **已有技能** —— 调用 `skillLint/snapshot`，每次刷新都重新发现并 lint，不会显示过期目录。点击行展开全部问题与修复建议。
+2. **已有技能** —— 调用 `skillLint/snapshot`，每次刷新都重新发现并 lint，不会显示过期目录。点击行展开全部问题与修复建议；展开区里的「加载到新会话」会把技能芯片暂存到输入区加载器，并复制加载提示词，不会自动发送。
 
 宿主半边未加载时，面板显示「重启一次 DSH」的明确提示，而不是裸传输错误。
+
+## 新会话技能加载器
+
+输入框会获得一个「技能」下拉框，来自 list 槽位 `conversation.input.left`（在附件按钮旁）。它按根目录分组列出所有可发现的技能：
+
+| 分组 | 根目录 | 优先级 |
+|---|---|---|
+| 项目 · `.dsh/skills` | `<项目>/.dsh/skills` | 100 |
+| 项目 · `.agents/skills` | `<项目>/.agents/skills` | 200 |
+| 自定义技能根目录 | 插件 `skillRoots` | 300 |
+| 用户 · `$DSH_HOME/skills` | `$DSH_HOME/skills` | 400 |
+| 用户 · `~/.agents/skills` | `~/.agents/skills` | 500 |
+
+下拉框带搜索（按名称、标题、描述过滤），显示每项描述首行，并有明确的加载中 / 空 / 失败状态。数据来自宿主 RPC `skillKit/listSkills`，它复用与 `skill_lint` 相同的发现逻辑并返回分组列表：
+
+```jsonc
+{
+  "ok": true,
+  "cwd": "E:\\project",
+  "skills": [{
+    "name": "release-notes",
+    "title": "Release Notes",
+    "description": "根据已合并的 PR 生成发布说明。当用户要求发布说明时使用。",
+    "descriptionFirstLine": "根据已合并的 PR 生成发布说明。当用户要求发布说明时使用。",
+    "dir": "E:\\project\\.dsh\\skills\\release-notes",
+    "path": "E:\\project\\.dsh\\skills\\release-notes\\SKILL.md",
+    "root": "E:\\project\\.dsh\\skills",
+    "source": "project-dsh",
+    "rank": 100,
+    "bodyChars": 1842,
+    "flat": false
+  }],
+  "groups": [{ "source": "project-dsh", "path": "...", "count": 1, "exists": true, "skills": [] }],
+  "roots": [],
+  "errors": [],
+  "truncated": false
+}
+```
+
+发现失败不会抛到客户端：不可读的根目录进入 `errors`；完全没有可用技能时返回 `{ "ok": false, "skills": [], "reason": "..." }`，下拉框只需显示一个可读的空状态。
+
+### 选择技能后发生什么
+
+1. **插入** —— 在 `conversation.input.dock` 注册一个隐形桥接组件，拿到标准 `inputActions` props（`captureInsertion`、`insertText`、`setDraft`、`submit` 等）。选择技能时调用 `insertText` 在光标处追加提示词，已有草稿会保留。**绝不调用 `submit`**：仍然由用户按发送。
+2. **复制** —— 写入桥接不可用或当前会话已冻结时，改为把提示词复制到剪贴板，并显示一行状态说明。
+3. **暂存** —— 选中的技能会以芯片形式留在下拉框旁；点击芯片可再次复制提示词，`×` 清除选择。
+
+提示词中英双语，包含技能名与描述，便于模型决定加载该技能并按步骤执行。不会自动发消息，也不会自动开始会话。加载器只渲染在输入框存在的界面（包括新建的会话），不会出现在没有会话的 hero 空状态页。
 
 ## 安装随包的 `skill-authoring` 技能
 
@@ -197,7 +246,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` 共 55 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入与 lint 零问题），以及 lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止）。
+`node --test` 共 64 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入与 lint 零问题）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
 
 ## 发布
 

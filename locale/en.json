@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Skill studio",
-    "description": "Generate high-quality DeepSeek Harness skills from a structured spec, then lint and review skill quality in the Web UI."
+    "description": "Generate, lint, review, and load DeepSeek Harness skills from a new-session composer dropdown."
   }
 }

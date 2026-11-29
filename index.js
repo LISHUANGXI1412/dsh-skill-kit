@@ -1,12 +1,11 @@
 // dsh-skill-kit — generate, lint, and review DeepSeek Harness skills.
 //
 // The Host half registers the `skill_generate`, `skill_lint`, and
-// `skill_scaffold` tools and the `skillLint` RPC namespace used by the Web
-// panel. `skill_generate` is the primary entry point: it turns a structured spec
-// into a complete, lint-clean skill bundle (dry run by default, atomic write on
-// explicit confirm). The panel is mounted by package.json `dsh.client`;
-// registration is lazy and failure is contained: a profile without the typert
-// protocol still loads the tools, it just has no view.
+// `skill_scaffold` tools plus two RPC namespaces: `skillLint` (panel snapshot and
+// generation) and `skillKit` (the new-session skill loader's list). The panel is
+// mounted by package.json `dsh.client`; registration is lazy and failure is
+// contained: a profile without the typert protocol still loads the tools, it just
+// has no view.
 //
 // Note: `lib/remote.mjs` imports `@deepseek-ai/dsh-typert-protocol`, which must be
 // installed next to this package (the Host resolves it from the package real
@@ -31,15 +30,26 @@ export function apply(ctx, config = {}) {
   }
 
   if (typeof ctx.plugin !== 'function') {
-    console.error('[dsh-skill-kit] ctx.plugin is unavailable; the skill panel is disabled')
+    console.error('[dsh-skill-kit] ctx.plugin is unavailable; the skill panel and loader are disabled')
     return
   }
 
   import('./lib/remote.mjs')
     .then((module) => {
-      ctx.plugin(module.SkillLintRemoteService, settings)
+      for (const className of ['SkillLintRemoteService', 'SkillKitRemoteService']) {
+        const ServiceClass = module[className]
+        if (typeof ServiceClass !== 'function') {
+          console.error(`[dsh-skill-kit] remote service ${className} is missing`)
+          continue
+        }
+        try {
+          ctx.plugin(ServiceClass, settings)
+        } catch (error) {
+          console.error(`[dsh-skill-kit] remote service ${className} failed to register:`, error)
+        }
+      }
     })
     .catch((error) => {
-      console.error('[dsh-skill-kit] remote service failed to register:', error)
+      console.error('[dsh-skill-kit] remote services failed to load:', error)
     })
 }

@@ -1,7 +1,7 @@
-# dsh-skill-kit: generate, lint, and review DeepSeek Harness skills.
+# dsh-skill-kit: generate, lint, review, and load DeepSeek Harness skills.
 # The Host row owns the `skill_generate` / `skill_lint` / `skill_scaffold` tools
-# and the `skillLint` RPC namespace; the panel is mounted by package.json
-# `dsh.client`.
+# and the `skillLint` (panel) plus `skillKit` (composer loader) RPC namespaces;
+# the panel and loader are mounted by package.json `dsh.client`.
 # Config:
 #   maxSkills   how many discovered skills one report inspects (1..500, default 200)
 #   skillRoots  extra skill roots scanned after the project roots (default [])
