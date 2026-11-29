@@ -1231,6 +1231,11 @@ window.__ModuleLoader__.load({
             )
           : null,
         data && data.truncated ? h('div', { className: 'sk_note' }, t('truncated')) : null,
+        data && Array.isArray(data.notices) && data.notices.length > 0
+          ? data.notices.map(function (notice, index) {
+              return h('div', { className: 'sk_note', key: 'notice:' + index }, notice.message)
+            })
+          : null,
         data && data.available && skills.length === 0
           ? h('div', { className: 'sk_empty' }, t('noSkills'), h('small', null, t('noSkillsHint')))
           : null,

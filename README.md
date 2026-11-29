@@ -59,7 +59,7 @@ Restart DSH once after installing so the Host half and the panel are both presen
     }
   ],
   "language": "en",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to <project>/.dsh/skills
+  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to <cwd>/.dsh/skills (the session workspace)
   "confirm": false,                             // default false = dry run, writes nothing
   "force": false,                               // replace an existing skill, atomic swap
   "strict": false                               // false: only errors block writes; true: warnings too
@@ -68,6 +68,7 @@ Restart DSH once after installing so the Host half and the panel are both presen
 
 What the generator guarantees:
 
+- **The default directory is the current workspace**, `<cwd>/.dsh/skills` (with `cwd` defaulting to the session working directory), and the result always echoes the resolved `directory` and `skillDir`. Nothing is written into the running DSH profile: if an RPC path only knows the profile directory, it falls back to `$DSH_HOME/skills`. To target the user-global root deliberately, pass `directory` explicitly.
 - `name` is validated as lowercase kebab-case; the skill directory is `<directory>/<name>`, so the file name and directory always match.
 - `description` gets a concrete trigger appended if missing, weak openings such as "This skill ..." are rewritten, and descriptions over the 500-character catalog cap are rejected instead of silently truncated.
 - The body contains a purpose paragraph, "When to use", numbered procedure steps, guardrails, reference/script pointers, and a self-check list. English and Chinese section labels are both supported.
@@ -102,6 +103,8 @@ Omit `target` to scan every skill under the default roots:
 
 The project root is the nearest ancestor containing `.git`. Discovery is one level deep: `<root>/<name>/SKILL.md` or `<root>/<name>.md`; nested `**/SKILL.md` files are not discovered.
 
+When `target` points at an ordinary directory, only `*/SKILL.md` bundles count. Loose `*.md` files are treated as flat skills only inside a skill root — a directory named `skills`, or a path under `.dsh/skills` / `.agents/skills` / `$DSH_HOME/skills`. Other Markdown files (`AGENTS.md`, `HANDOFF.md`, plan files, a direct file target outside a skill root) are skipped and summarized once as an info notice (`SKIPPED_NON_SKILL_MARKDOWN`, "Skipped N non-skill Markdown file(s)"), with the count in `skipped`; they never produce `FRONTMATTER_MISSING` errors.
+
 The result is JSON:
 
 ```jsonc
@@ -119,6 +122,8 @@ The result is JSON:
   }],
   "duplicates": [],
   "truncated": false,
+  "skipped": 0,
+  "notices": [],
   "summary": { "errors": 0, "warnings": 1, "infos": 0, "total": 1 },
   "checked": 1
 }
@@ -266,7 +271,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` runs 64 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
+`node --test` runs 69 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, target classification (ordinary directory, skill root, mixed directory, non-skill Markdown), report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
 
 ## Publish
 

@@ -59,7 +59,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
     }
   ],
   "language": "zh",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 <项目>/.dsh/skills
+  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 <cwd>/.dsh/skills（当前工作区）
   "confirm": false,                             // 默认 false = 试运行，不写盘
   "force": false,                               // 覆盖已有技能时使用，原子替换
   "strict": false                               // false：只有 error 阻止写入；true：warning 也阻止
@@ -68,6 +68,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 
 生成器的保证：
 
+- **默认目录是当前工作区**：`<cwd>/.dsh/skills`（`cwd` 默认取会话工作目录），返回里始终回显解析后的 `directory` 与 `skillDir`。不会写进正在运行的 DSH profile：如果某条 RPC 路径只拿得到 profile 目录，则回退到 `$DSH_HOME/skills`；想显式写用户级根目录就传 `directory`。
 - `name` 校验为小写 kebab-case；技能目录固定为 `<directory>/<name>`，目录名与 frontmatter name 永远一致。
 - `description` 缺少触发句时自动补一句；「This skill ...」「用于 ...」这类弱开头会被改写成任务开头；超过目录 500 字符上限会直接拒绝，而不是悄悄截断。
 - 正文包含目的段、「何时使用」、编号步骤、护栏、参考/脚本指针与自检清单；中英文小节标题都支持。
@@ -101,6 +102,8 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 | 500 | `user-agents` | `~/.agents/skills` |
 
 项目根是最近的含 `.git` 祖先目录。发现只扫一层：`<root>/<name>/SKILL.md` 或 `<root>/<name>.md`；嵌套的 `**/SKILL.md` 不会被发现。
+
+当 `target` 指向普通目录时，只有 `*/SKILL.md` 目录包算技能。散装 `*.md` 只有在技能根语境下才算散装技能：目录名是 `skills`，或路径位于 `.dsh/skills` / `.agents/skills` / `$DSH_HOME/skills` 之下。其它 Markdown（`AGENTS.md`、`HANDOFF.md`、计划文件，以及技能根之外的直接文件 target）会被跳过，并只在结果里汇总一条 info（`SKIPPED_NON_SKILL_MARKDOWN`，「Skipped N non-skill Markdown file(s)」），数量在 `skipped` 字段里；它们不会再产生 `FRONTMATTER_MISSING` 假 error。
 
 返回 JSON，包含 `roots`、每个技能的 `problems` 与 `summary`、重名冲突 `duplicates` 和总数汇总。
 
@@ -246,7 +249,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` 共 64 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入与 lint 零问题）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
+`node --test` 共 69 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、target 分类（普通目录、技能根、混合目录、非技能 Markdown）、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入、lint 零问题与默认工作区目录）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
 
 ## 发布
 

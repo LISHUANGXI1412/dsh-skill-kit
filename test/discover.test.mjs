@@ -187,3 +187,91 @@ test('buildReport filters a single-file target and reports missing targets', asy
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('buildReport on an ordinary directory lints only */SKILL.md bundles', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-ordinary-'))
+  try {
+    await makeSkill(root, 'real-skill')
+    await mkdir(join(root, 'not-a-skill'), { recursive: true })
+    const report = await buildReport({ target: root })
+    assert.equal(report.ok, true)
+    assert.equal(report.checked, 1)
+    assert.deepEqual(
+      report.skills.map((skill) => skill.name),
+      ['real-skill'],
+    )
+    assert.equal(report.summary.total, 0)
+    assert.equal(report.skipped, 0)
+    assert.deepEqual(report.notices, [])
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('buildReport on a skill root treats loose Markdown files as skills', async () => {
+  const base = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-skillroot-'))
+  const skillsRoot = join(base, 'skills')
+  try {
+    await mkdir(skillsRoot, { recursive: true })
+    await makeSkill(skillsRoot, 'bundled-skill')
+    await writeFile(
+      join(skillsRoot, 'loose-skill.md'),
+      ['---', 'name: loose-skill', `description: ${JSON.stringify(DESCRIPTION)}`, '---', '', BODY].join('\n'),
+      'utf8',
+    )
+    const report = await buildReport({ target: skillsRoot })
+    assert.equal(report.ok, true)
+    assert.equal(report.checked, 2)
+    assert.deepEqual(
+      report.skills.map((skill) => skill.name).sort(),
+      ['bundled-skill', 'loose-skill'],
+    )
+    assert.equal(report.summary.errors, 0)
+    assert.equal(report.skipped, 0)
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+})
+
+test('buildReport on a mixed directory skips non-skill Markdown without errors', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-mixed-'))
+  try {
+    await makeSkill(root, 'real-skill')
+    await writeFile(join(root, 'AGENTS.md'), '# Agent notes\n\nNot a skill.\n', 'utf8')
+    await writeFile(join(root, 'HANDOFF.md'), '# Handoff\n\nStill not a skill.\n', 'utf8')
+    await writeFile(join(root, 'some-plan.md'), '# Plan\n', 'utf8')
+
+    const report = await buildReport({ target: root })
+    assert.equal(report.ok, true)
+    assert.equal(report.checked, 1)
+    assert.equal(report.skills.length, 1)
+    assert.equal(report.summary.errors, 0)
+    assert.equal(report.summary.total, 0)
+    assert.equal(report.skipped, 3)
+    assert.equal(report.notices.length, 1)
+    assert.equal(report.notices[0].level, 'info')
+    assert.equal(report.notices[0].code, 'SKIPPED_NON_SKILL_MARKDOWN')
+    assert.match(report.notices[0].message, /Skipped 3 non-skill Markdown/)
+    assert.ok(!report.skills.some((skill) => skill.problems.some((problem) => problem.code === 'FRONTMATTER_MISSING')))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('buildReport skips a direct non-skill Markdown target with an info notice', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-direct-md-'))
+  try {
+    const notes = join(root, 'AGENTS.md')
+    await writeFile(notes, '# Agent notes\n\nNot a skill.\n', 'utf8')
+    const report = await buildReport({ target: notes })
+    assert.equal(report.ok, true)
+    assert.equal(report.checked, 0)
+    assert.deepEqual(report.skills, [])
+    assert.equal(report.summary.errors, 0)
+    assert.equal(report.skipped, 1)
+    assert.equal(report.target.kind, 'non-skill')
+    assert.equal(report.notices[0].code, 'SKIPPED_NON_SKILL_MARKDOWN')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
