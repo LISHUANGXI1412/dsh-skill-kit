@@ -249,8 +249,10 @@ test('the shipped skill-authoring SKILL.md passes lint', async () => {
     text,
     path: join(skillDir, 'SKILL.md'),
     directory: skillDir,
-    existingResources: ['references/checklist.md'],
+    existingResources: ['references/checklist.md', 'references/examples.md'],
   })
   assert.equal(result.summary.errors, 0)
+  assert.equal(result.summary.warnings, 0)
+  assert.equal(result.summary.total, 0)
   assert.equal(result.name, 'skill-authoring')
 })

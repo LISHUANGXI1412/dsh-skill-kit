@@ -1,9 +1,12 @@
-// dsh-skill-kit — lint and scaffold DeepSeek Harness skills.
+// dsh-skill-kit — generate, lint, and review DeepSeek Harness skills.
 //
-// The Host half registers the `skill_lint` and `skill_scaffold` tools and the
-// `skillLint` RPC namespace used by the Web panel. The panel is mounted by
-// package.json `dsh.client`; registration is lazy and failure is contained: a
-// profile without the typert protocol still loads the tools, it just has no view.
+// The Host half registers the `skill_generate`, `skill_lint`, and
+// `skill_scaffold` tools and the `skillLint` RPC namespace used by the Web
+// panel. `skill_generate` is the primary entry point: it turns a structured spec
+// into a complete, lint-clean skill bundle (dry run by default, atomic write on
+// explicit confirm). The panel is mounted by package.json `dsh.client`;
+// registration is lazy and failure is contained: a profile without the typert
+// protocol still loads the tools, it just has no view.
 //
 // Note: `lib/remote.mjs` imports `@deepseek-ai/dsh-typert-protocol`, which must be
 // installed next to this package (the Host resolves it from the package real

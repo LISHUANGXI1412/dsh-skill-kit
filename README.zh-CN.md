@@ -2,12 +2,17 @@
 
 [English](README.md) | 中文
 
-检查、生成并审阅 **DeepSeek Harness 技能**（`SKILL.md`）。技能好不好用，取决于 description 和正文结构：模型在目录里只看得到 `name` 和 `description`，判断任务是否匹配后才加载正文。`dsh-skill-kit` 检查这套约定，并生成已经符合它的骨架。
+**生成高质量的 DeepSeek Harness 技能**，再做检查和审阅。技能好不好用，取决于 description 和正文结构：模型在目录里只看得到 `name` 和 `description`，判断任务是否匹配后才加载正文。`dsh-skill-kit` 把结构化 spec 变成完整、符合这套约定的技能包，并把严格的 linter 作为质量闸门。
 
+- **`skill_generate`** —— 主力工具。接收 `name`、带触发词的 `description`、`whenToUse`、`procedure` 步骤数组、可选的 `references` / `scripts`、正文语言（`en` / `zh`）以及 lint 闸门模式（`strict`，默认关闭），生成完整、lint 零问题的技能目录。默认试运行；`confirm: true` 才原子落盘；目标已存在时除非 `force: true` 否则拒绝覆盖。
 - **`skill_lint`** —— 可检查单个技能、单个根目录或全部已发现技能，输出 `error` / `warn` / `info` 三级问题，每条都带具体修复建议。
-- **`skill_scaffold`** —— 在 `<directory>/<name>/SKILL.md` 生成 lint 干净的骨架，可选 `references/` 与 `scripts/`；已存在的技能拒绝覆盖。
-- **技能面板** —— `conversation.view` 标签页列出已发现的技能与 lint 摘要，点击行展开全部问题与建议。
-- **随包技能** —— `skills/skill-authoring/SKILL.md`，一份可直接安装的「如何写出高质量技能」指南。
+- **`skill_scaffold`**（已废弃）—— 只需要空骨架时，在 `<directory>/<name>/SKILL.md` 生成最小结构。仅为兼容保留；有实际内容请用 `skill_generate`。
+- **技能面板** —— `conversation.view` 标签页分为两区：生成器（spec → 预览文件与 lint → 写入）和已发现技能列表。
+- **随包技能** —— `skills/skill-authoring/SKILL.md`，一份可直接安装的「如何设计高质量技能」指南（附 `references/checklist.md` 与 `references/examples.md`）。
+
+## 为什么以生成为主
+
+让提供方接受一个 `SKILL.md` 很容易，做出一个好技能很难：description 要能被正确路由，正文要是决策地图而不是手册，参考资料只在需要时加载，最后还要有能证明结果的验证步骤。从零手写容易漏项，所以 `skill_generate` 把这些选择固化进模板，拒绝占位式输入，并拒绝写出仍含 lint error 的技能（可选 strict 把 warning 也纳入闸门）。
 
 ## 安装
 
@@ -21,9 +26,58 @@ cd E:\dsh的工作区\dsh-skill-kit
 npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 ```
 
-安装后重启一次 DSH，宿主半边与面板都会就位。若缺 typert 依赖，两个工具仍可用，只是没有面板。
+安装后重启一次 DSH，宿主半边与面板都会就位。若缺 typert 依赖，三个工具仍可用，只是没有面板。
 
 ## 工具
+
+### `skill_generate`
+
+```jsonc
+{
+  "name": "release-notes",
+  "description": "根据已合并的 PR 生成发布说明。当用户要求发布说明或变更日志时使用。",
+  "whenToUse": ["用户要求变更日志或发布公告。"],
+  "procedure": [
+    "收集上一个发布标签之后的合并 PR。",
+    "按变更类型分组，删掉仅内部可见的条目。",
+    "写出说明，并核对每个条目都链接到真实 PR。"
+  ],
+  "references": [
+    {
+      "path": "references/policy.md",           // 可选，必须在 references/ 下
+      "title": "发布说明规范",
+      "whenToRead": "仓库自定义了变更类别",
+      "content": "..."                          // 可选；省略则根据步骤生成详细走查
+    }
+  ],
+  "scripts": [
+    {
+      "path": "scripts/collect.mjs",            // 可选，必须在 scripts/ 下
+      "description": "列出某个标签之后的合并 PR。",
+      "content": "..."                          // 可选；省略则生成安全占位脚本
+    }
+  ],
+  "language": "zh",                             // "en" | "zh"
+  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 <项目>/.dsh/skills
+  "confirm": false,                             // 默认 false = 试运行，不写盘
+  "force": false,                               // 覆盖已有技能时使用，原子替换
+  "strict": false                               // false：只有 error 阻止写入；true：warning 也阻止
+}
+```
+
+生成器的保证：
+
+- `name` 校验为小写 kebab-case；技能目录固定为 `<directory>/<name>`，目录名与 frontmatter name 永远一致。
+- `description` 缺少触发句时自动补一句；「This skill ...」「用于 ...」这类弱开头会被改写成任务开头；超过目录 500 字符上限会直接拒绝，而不是悄悄截断。
+- 正文包含目的段、「何时使用」、编号步骤、护栏、参考/脚本指针与自检清单；中英文小节标题都支持。
+- 正文点名的每个资源都会在同一次生成中写出，不会出现悬空路径。
+- 正文超过约 4000 字符且没有 references 时，自动拆分出 `references/detail.md`。
+- spec 文本里出现占位标记（TODO/TBD/FIXME）、本机绝对路径、未闭合代码围栏时，直接给出可读错误。
+- 生成结果写入前会过 lint 闸门：默认只有 **error** 阻止写入，warning 与 info 会完整返回但不阻止；`strict: true` 时 warning 也阻止，info 永远不阻止。被拦截时返回 `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }`，且不写任何文件。
+
+返回 JSON：`files`（含完整内容）、`lint`（`summary` + `problems`）、`dryRun`、`skillDir`；真正写入时还有 `created`、`replaced` 和从磁盘重新 lint 的结果。
+
+落盘是原子的：先把整个包写进隐藏临时目录，再重命名到目标位置；`force: true` 时先移走旧目录、替换、删除备份。
 
 ### `skill_lint`
 
@@ -49,7 +103,9 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 
 返回 JSON，包含 `roots`、每个技能的 `problems` 与 `summary`、重名冲突 `duplicates` 和总数汇总。
 
-### `skill_scaffold`
+### `skill_scaffold`（已废弃）
+
+> **已废弃** —— 请优先使用 [`skill_generate`](#skill_generate)，它会从 spec 生成完整、lint 零问题的技能。本工具仅为兼容「只想要空结构」的旧调用而保留。
 
 ```jsonc
 {
@@ -63,11 +119,16 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 
 生成 `<directory>/<name>/SKILL.md`（以及可选的 `references/example.md`、`scripts/example.mjs`），返回创建的文件清单和 lint 摘要。目录已存在时返回 `{ ok: false, error: { code: "SKILL_EXISTS" } }`，不写入任何文件。
 
-description 若缺少「何时使用」触发句，scaffold 会自动补一句并把 `descriptionAdjusted` 置为 `true`。
+需要真实内容请用 `skill_generate`；这个已废弃的工具只服务「先给我一个空结构」的场景。
 
 ## 技能面板
 
-Web 客户端注册 `conversation.view` 标签页（「技能」/「Skills」）。每次刷新都重新发现并 lint（`skillLint/snapshot`），不会显示过期目录。表格列出名称、路径、来源、问题计数与描述；点击行展开全部问题与修复建议。宿主半边未加载时，面板显示「重启一次 DSH」的明确提示，而不是裸传输错误。
+Web 客户端注册 `conversation.view` 标签页（「技能」/「Skills」），分为两区：
+
+1. **生成** —— 表单填写名称、描述、何时使用（每行一条）、步骤（每行一步）、语言、技能根目录、是否附带 `references/example.md`，以及严格模式开关。预览调用 `skillLint/generatePreview`，展示将写入的每个文件及其 lint 结果；写入会先弹确认框（列出技能目录、每个文件路径与文件数量），确认后才带 `confirm: true` 调用 `skillLint/generateWrite`，它再跑一次 lint 闸门后原子落盘，并刷新下方技能列表。取消确认框不会发出任何请求。
+2. **已有技能** —— 调用 `skillLint/snapshot`，每次刷新都重新发现并 lint，不会显示过期目录。点击行展开全部问题与修复建议。
+
+宿主半边未加载时，面板显示「重启一次 DSH」的明确提示，而不是裸传输错误。
 
 ## 安装随包的 `skill-authoring` 技能
 
@@ -82,7 +143,7 @@ Copy-Item -Recurse -Force "E:\dsh的工作区\dsh-skill-kit\skills\skill-authori
 Copy-Item -Recurse -Force "E:\dsh的工作区\dsh-skill-kit\skills\skill-authoring" "E:\project\.dsh\skills\skill-authoring"
 ```
 
-复制后对新目录跑一次 `skill_lint`，或直接让模型使用 `skill-authoring` 技能。
+复制后对新目录跑一次 `skill_lint`，或直接让模型使用 `skill-authoring` 技能。指南里 `references/checklist.md` 是精简审查清单，`references/examples.md` 是弱/强描述与参考文件的对照示例。
 
 ## Lint 规则
 
@@ -136,7 +197,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` 共 41 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、报告组装、工具接线与 scaffold 写盘。
+`node --test` 共 55 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入与 lint 零问题），以及 lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止）。
 
 ## 发布
 
@@ -146,6 +207,7 @@ npm.cmd pack --dry-run
 
 - linter 解析的是 `SKILL.md` 用到的 YAML 子集；非常规 YAML 会作为解析问题报告，而不是被接受。
 - 发现逻辑镜像文件系统提供方的一层规则，不查询远程技能提供方。
+- 生成器给出高质量起点，但 spec 的措辞仍决定技能是否好用；请认真看预览。
 - 面板与所有 view 插件一样，安装后需要重启 DSH（Host 模块代际）。
 
 ## 许可

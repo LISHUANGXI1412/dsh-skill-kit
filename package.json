@@ -1,7 +1,7 @@
 {
   "name": "dsh-skill-kit",
-  "version": "0.1.1",
-  "description": "Lint and scaffold DeepSeek Harness skills (SKILL.md), and review skill quality from a Web UI panel.",
+  "version": "0.2.0",
+  "description": "Generate high-quality DeepSeek Harness skills (SKILL.md) from a structured spec, then lint and review them in a Web UI panel.",
   "type": "module",
   "main": "index.js",
   "license": "MIT",
@@ -21,6 +21,8 @@
     "skill",
     "skills",
     "skill-authoring",
+    "skill-generation",
+    "generator",
     "lint",
     "scaffold"
   ],

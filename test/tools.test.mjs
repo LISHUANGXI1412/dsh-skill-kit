@@ -16,12 +16,14 @@ function makeTools(settings = {}) {
   return Object.fromEntries(tools.map((tool) => [tool.name, tool]))
 }
 
-test('createTools registers skill_lint and skill_scaffold with required inputs', () => {
+test('createTools registers skill_lint, skill_scaffold, and skill_generate with required inputs', () => {
   const tools = makeTools()
-  assert.deepEqual(Object.keys(tools).sort(), ['skill_lint', 'skill_scaffold'])
+  assert.deepEqual(Object.keys(tools).sort(), ['skill_generate', 'skill_lint', 'skill_scaffold'])
   assert.deepEqual(tools.skill_scaffold.parameters.required, ['name', 'description'])
+  assert.deepEqual(tools.skill_generate.parameters.required, ['name', 'description', 'procedure'])
   assert.equal(typeof tools.skill_lint.execute, 'function')
   assert.equal(tools.skill_scaffold.isConcurrencySafe(), false)
+  assert.equal(tools.skill_generate.isConcurrencySafe(), false)
   assert.equal(tools.skill_lint.isConcurrencySafe(), true)
 })
 
@@ -32,6 +34,7 @@ test('skill_lint returns a JSON report for the bundled skill root', async () => 
   assert.equal(result.checked, 1)
   assert.equal(result.skills[0].name, 'skill-authoring')
   assert.equal(result.skills[0].summary.errors, 0)
+  assert.equal(result.skills[0].summary.total, 0)
 })
 
 test('skill_lint reports a missing target instead of throwing', async () => {

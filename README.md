@@ -2,12 +2,17 @@
 
 English | [中文](README.zh-CN.md)
 
-Lint, scaffold, and review **DeepSeek Harness skills** (`SKILL.md`). A skill is only as useful as its description and structure: the model sees `name` and `description` in the catalog, decides whether the task matches, and only then loads the body. `dsh-skill-kit` checks that contract and generates a skeleton that already respects it.
+**Generate high-quality DeepSeek Harness skills**, then lint and review them. A skill is only as useful as its description and structure: the model sees `name` and `description` in the catalog, decides whether the task matches, and only then loads the body. `dsh-skill-kit` turns a structured spec into a complete skill bundle that respects that contract, and keeps a rigorous linter as the quality gate.
 
+- **`skill_generate`** — the primary tool. Takes `name`, a trigger-bearing `description`, `whenToUse`, a `procedure` step list, optional `references`/`scripts`, a body language (`en` / `zh`), and a lint gate (`strict`, off by default). Produces a complete, lint-clean bundle. Dry run by default; `confirm: true` writes atomically; an existing directory is refused unless `force: true`.
 - **`skill_lint`** — one skill, one root, or every discovered skill, with `error` / `warn` / `info` problems and a concrete fix hint for each.
-- **`skill_scaffold`** — a lint-clean bundle at `<directory>/<name>/SKILL.md`, with optional `references/` and `scripts/`. It refuses to overwrite an existing skill.
-- **Skills panel** — a `conversation.view` tab listing discovered skills with their lint summary; click a row to see every problem and hint.
-- **Bundled skill** — `skills/skill-authoring/SKILL.md`, a ready-to-install guide to writing high-quality skills.
+- **`skill_scaffold`** (deprecated) — a minimal empty skeleton at `<directory>/<name>/SKILL.md`. Kept for compatibility; use `skill_generate` for real content.
+- **Skills panel** — a `conversation.view` tab with two zones: a generator (spec → preview files + lint → write) and the discovered-skill catalog with per-skill problems.
+- **Bundled skill** — `skills/skill-authoring/SKILL.md`, a ready-to-install guide to designing high-quality skills (with `references/checklist.md` and `references/examples.md`).
+
+## Why generation first
+
+Anyone can create a `SKILL.md` that the provider accepts. A *good* skill has a description that routes correctly, a body that is a decision map instead of a manual, references that load only when needed, and a verification step that proves the result. Hand-writing all of that from scratch is easy to get wrong, so `skill_generate` encodes those choices in a template, refuses placeholder-ish input, and refuses to write a skill that still has lint errors (strict mode extends the gate to warnings).
 
 ## Install
 
@@ -24,6 +29,55 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 Restart DSH once after installing so the Host half and the panel are both present. The tools work even if the typert dependency is missing — only the panel is disabled in that case.
 
 ## Tools
+
+### `skill_generate`
+
+```jsonc
+{
+  "name": "release-notes",
+  "description": "Draft release notes from merged pull requests. Use when the user asks for release notes or a changelog.",
+  "whenToUse": ["The user asks for a changelog or a release announcement."],
+  "procedure": [
+    "Collect the merged pull requests since the last release tag.",
+    "Group the changes by type and drop internal-only entries.",
+    "Write the note and verify every entry links to a real pull request."
+  ],
+  "references": [
+    {
+      "path": "references/policy.md",           // optional, under references/
+      "title": "Release note policy",
+      "whenToRead": "the repository defines its own changelog categories",
+      "content": "..."                          // optional; omitted = a generated walkthrough
+    }
+  ],
+  "scripts": [
+    {
+      "path": "scripts/collect.mjs",            // optional, under scripts/
+      "description": "List merged pull requests since a tag.",
+      "content": "..."                          // optional; omitted = a safe stub
+    }
+  ],
+  "language": "en",                             // "en" | "zh"
+  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to <project>/.dsh/skills
+  "confirm": false,                             // default false = dry run, writes nothing
+  "force": false,                               // replace an existing skill, atomic swap
+  "strict": false                               // false: only errors block writes; true: warnings too
+}
+```
+
+What the generator guarantees:
+
+- `name` is validated as lowercase kebab-case; the skill directory is `<directory>/<name>`, so the file name and directory always match.
+- `description` gets a concrete trigger appended if missing, weak openings such as "This skill ..." are rewritten, and descriptions over the 500-character catalog cap are rejected instead of silently truncated.
+- The body contains a purpose paragraph, "When to use", numbered procedure steps, guardrails, reference/script pointers, and a self-check list. English and Chinese section labels are both supported.
+- Every referenced resource is written in the same pass, so the linter never sees a dangling path.
+- A body over ~4,000 characters with no references automatically gets a `references/detail.md` split.
+- Spec text containing placeholder markers (TODO/TBD/FIXME), absolute local paths, or an unbalanced code fence is rejected with a readable message.
+- The generated bundle is linted before writing. By default only **errors** block; warnings and infos are returned in full but do not block. With `strict: true`, warnings block too; infos never block. A blocked result is `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }` and writes nothing.
+
+The result is JSON: `files` (with full content), `lint` (`summary` + `problems`), `dryRun`, `skillDir`, and on a real write `created`, `replaced`, and a re-lint from disk.
+
+Writing is atomic: the bundle is written into a hidden temp directory and renamed into place. With `force: true` the existing directory is moved aside, replaced, and the backup removed.
 
 ### `skill_lint`
 
@@ -69,7 +123,9 @@ The result is JSON:
 }
 ```
 
-### `skill_scaffold`
+### `skill_scaffold` (deprecated)
+
+> **Deprecated** — prefer [`skill_generate`](#skill_generate), which produces a complete, lint-clean skill from a spec. This tool is kept only for compatibility with callers that want an empty skeleton.
 
 ```jsonc
 {
@@ -83,11 +139,16 @@ The result is JSON:
 
 Creates `<directory>/<name>/SKILL.md` (plus `references/example.md` and/or `scripts/example.mjs`), then returns the created files and a lint summary. If the skill directory already exists it returns `{ ok: false, error: { code: "SKILL_EXISTS" } }` and writes nothing.
 
-If the description has no trigger sentence, the scaffold appends one (`Use when the user asks about <Name> ...`) and reports `descriptionAdjusted: true`.
+For real content use `skill_generate`; this deprecated tool exists for the "just give me the empty structure" case.
 
 ## Skills panel
 
-The Web client half registers a `conversation.view` tab ("Skills" / "技能"). It calls `skillLint/snapshot` and re-discovers and re-lints on every refresh, so it never shows a stale catalog. Rows show the skill name, path, source, issue counts, and description; click a row to expand every problem with its hint. If the Host half is not loaded yet, the panel shows an explicit restart hint instead of a raw transport error.
+The Web client half registers a `conversation.view` tab ("Skills" / "技能") with two zones:
+
+1. **Generate** — a form for name, description, when-to-use lines, procedure lines, language, skills root, an optional `references/example.md`, and a strict-mode toggle. Preview calls `skillLint/generatePreview` and shows every planned file plus its lint report. Write asks for confirmation (the dialog lists the skill directory, every file path, and the file count) and only then calls `skillLint/generateWrite` with `confirm: true`, which re-runs the lint gate and writes atomically; the existing-skill list refreshes afterward. Cancelling the dialog sends no request.
+2. **Existing skills** — calls `skillLint/snapshot` and re-discovers and re-lints on every refresh, so it never shows a stale catalog. Click a row to expand every problem with its hint.
+
+If the Host half is not loaded yet, the panel shows an explicit restart hint instead of a raw transport error.
 
 ## Install the bundled `skill-authoring` skill
 
@@ -102,7 +163,7 @@ Copy-Item -Recurse -Force "E:\dsh的工作区\dsh-skill-kit\skills\skill-authori
 Copy-Item -Recurse -Force "E:\dsh的工作区\dsh-skill-kit\skills\skill-authoring" "E:\project\.dsh\skills\skill-authoring"
 ```
 
-Then run `skill_lint` on the copied directory, or just ask the model to use the `skill-authoring` skill.
+Then run `skill_lint` on the copied directory, or just ask the model to use the `skill-authoring` skill. The guide points at `references/checklist.md` for a compact review list and `references/examples.md` for worked weak-versus-strong examples.
 
 ## Lint rules
 
@@ -156,7 +217,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` runs 41 cases across frontmatter parsing, lint rules, collection conflicts, discovery, report assembly, tool wiring, and scaffold writing.
+`node --test` runs 55 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), and the lint gate (errors always block, warnings only in strict mode, infos never).
 
 ## Publish
 
@@ -166,6 +227,7 @@ This package follows the release-kit flow: `publish.cmd -PackageDir <package> -B
 
 - The linter parses the YAML subset used by `SKILL.md`; unusual YAML features are reported as parse problems rather than accepted.
 - Discovery mirrors the filesystem provider's one-level rule; it does not query remote skill providers.
+- The generator templates a strong starting point; the spec's wording still decides whether the skill is actually useful. Review the preview.
 - The panel requires DSH restart after installation (Host module generation), like every view plugin.
 
 ## License
