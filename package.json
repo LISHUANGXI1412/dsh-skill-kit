@@ -1,6 +1,6 @@
 {
   "name": "dsh-skill-kit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Lint and scaffold DeepSeek Harness skills (SKILL.md), and review skill quality from a Web UI panel.",
   "type": "module",
   "main": "index.js",
