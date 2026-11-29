@@ -1,0 +1,12 @@
+# dsh-skill-kit: lint, scaffold, and review DeepSeek Harness skills.
+# The Host row owns the `skill_lint` / `skill_scaffold` tools and the
+# `skillLint` RPC namespace; the panel is mounted by package.json `dsh.client`.
+# Config:
+#   maxSkills   how many discovered skills one report inspects (1..500, default 200)
+#   skillRoots  extra skill roots scanned after the project roots (default [])
+- insert:
+    - id: skill-kit
+      name: dsh-skill-kit
+      config:
+        maxSkills: 200
+        skillRoots: []

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "技能工具包",
+    "description": "检查并生成 DeepSeek Harness 技能（SKILL.md），在 Web UI 查看技能质量。"
+  }
+}

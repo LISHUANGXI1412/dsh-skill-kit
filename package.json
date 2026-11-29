@@ -1,0 +1,67 @@
+{
+  "name": "dsh-skill-kit",
+  "version": "0.1.0",
+  "description": "Lint and scaffold DeepSeek Harness skills (SKILL.md), and review skill quality from a Web UI panel.",
+  "type": "module",
+  "main": "index.js",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/LISHUANGXI1412/dsh-skill-kit"
+  },
+  "homepage": "https://github.com/LISHUANGXI1412/dsh-skill-kit#readme",
+  "bugs": {
+    "url": "https://github.com/LISHUANGXI1412/dsh-skill-kit/issues"
+  },
+  "author": "LISHUANGXI1412",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "skill",
+    "skills",
+    "skill-authoring",
+    "lint",
+    "scaffold"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "index.js",
+    "lib/",
+    "client/",
+    "skills/",
+    "locale/*.json",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "README.zh-CN.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client/panel.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-connection"
+      ]
+    }
+  }
+}
