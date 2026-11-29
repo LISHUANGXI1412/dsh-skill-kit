@@ -59,7 +59,7 @@ Restart DSH once after installing so the Host half and the panel are both presen
     }
   ],
   "language": "en",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to <cwd>/.dsh/skills (the session workspace)
+  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to $DSH_HOME/skills (global); pass a project root explicitly
   "confirm": false,                             // default false = dry run, writes nothing
   "force": false,                               // replace an existing skill, atomic swap
   "strict": false                               // false: only errors block writes; true: warnings too
@@ -68,7 +68,7 @@ Restart DSH once after installing so the Host half and the panel are both presen
 
 What the generator guarantees:
 
-- **The default directory is the current workspace**, `<cwd>/.dsh/skills` (with `cwd` defaulting to the session working directory), and the result always echoes the resolved `directory` and `skillDir`. Nothing is written into the running DSH profile: if an RPC path only knows the profile directory, it falls back to `$DSH_HOME/skills`. To target the user-global root deliberately, pass `directory` explicitly.
+- **The default directory is the user-global `$DSH_HOME/skills`.** The Host tool only knows the running profile as its cwd, so it deliberately falls back to the shared root and never writes inside `~/.dsh/profiles/<name>`. To generate into a project, pass `directory` explicitly (for example `<project>/.dsh/skills`). The result echoes the resolved `directory` plus `directorySource`: `explicit` (you passed it), `default-global` (the normal Host-tool default), or `cwd` (a real session workspace was available).
 - `name` is validated as lowercase kebab-case; the skill directory is `<directory>/<name>`, so the file name and directory always match.
 - `description` gets a concrete trigger appended if missing, weak openings such as "This skill ..." are rewritten, and descriptions over the 500-character catalog cap are rejected instead of silently truncated.
 - The body contains a purpose paragraph, "When to use", numbered procedure steps, guardrails, reference/script pointers, and a self-check list. English and Chinese section labels are both supported.
@@ -77,7 +77,7 @@ What the generator guarantees:
 - Spec text containing placeholder markers (TODO/TBD/FIXME), absolute local paths, or an unbalanced code fence is rejected with a readable message.
 - The generated bundle is linted before writing. By default only **errors** block; warnings and infos are returned in full but do not block. With `strict: true`, warnings block too; infos never block. A blocked result is `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }` and writes nothing.
 
-The result is JSON: `files` (with full content), `lint` (`summary` + `problems`), `dryRun`, `skillDir`, and on a real write `created`, `replaced`, and a re-lint from disk.
+The result is JSON: `files` (with full content), `lint` (`summary` + `problems`), `dryRun`, `directory`, `directorySource`, `skillDir`, and on a real write `created`, `replaced`, and a re-lint from disk.
 
 Writing is atomic: the bundle is written into a hidden temp directory and renamed into place. With `force: true` the existing directory is moved aside, replaced, and the backup removed.
 
@@ -271,7 +271,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` runs 69 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, target classification (ordinary directory, skill root, mixed directory, non-skill Markdown), report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, and lint-clean output), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
+`node --test` runs 70 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, target classification (ordinary directory, skill root, mixed directory, non-skill Markdown), report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, lint-clean output, default-directory sources, and the `directorySource` echo), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
 
 ## Publish
 

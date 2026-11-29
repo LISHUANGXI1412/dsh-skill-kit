@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       procPh: 'Collect the merged pull requests since the last tag.\nGroup changes by type.\nWrite the note and verify every entry.',
       fldLanguage: 'Body language',
       fldDirectory: 'Skills root (optional)',
-      dirPh: 'defaults to <project>/.dsh/skills',
+      dirPh: 'defaults to $DSH_HOME/skills; use <project>/.dsh/skills for a project',
       withReference: 'Add a references/example.md for progressive disclosure',
       strictLabel: 'Strict: block writing on warnings too',
       confirmWriteTitle: 'Write the generated skill to disk?',
@@ -49,6 +49,8 @@ window.__ModuleLoader__.load({
       dryNote: 'Dry run: nothing was written. Review the files, then write.',
       wroteNote: 'Written atomically and re-linted from disk.',
       writtenTo: 'Skill directory',
+      defaultGlobalNote:
+        'Generated under the user-global $DSH_HOME/skills. Pass a skills root such as <project>/.dsh/skills to generate into a project.',
       genFailed: 'Generation failed',
       blockedNote: 'The preview has lint problems. Nothing is written until the spec is clean.',
       showFile: 'show content',
@@ -127,7 +129,7 @@ window.__ModuleLoader__.load({
       procPh: '收集上一个发布标签之后的合并 PR。\n按变更类型分组。\n写出说明并核对每个条目。',
       fldLanguage: '正文语言',
       fldDirectory: '技能根目录（可选）',
-      dirPh: '默认 <项目>/.dsh/skills',
+      dirPh: '默认 $DSH_HOME/skills；写项目填 <项目>/.dsh/skills',
       withReference: '附带 references/example.md，用于渐进披露',
       strictLabel: '严格模式：warning 也阻止写入',
       confirmWriteTitle: '确认把生成的技能写入磁盘？',
@@ -143,6 +145,7 @@ window.__ModuleLoader__.load({
       dryNote: '试运行：没有写入任何文件。确认文件后再写入。',
       wroteNote: '已原子写入，并从磁盘重新 lint。',
       writtenTo: '技能目录',
+      defaultGlobalNote: '默认写入用户级 $DSH_HOME/skills。要生成到项目，请填写技能根目录，例如 <项目>/.dsh/skills。',
       genFailed: '生成失败',
       blockedNote: '预览存在 lint 问题；在 spec 修好之前不会写入任何文件。',
       showFile: '展开内容',
@@ -1070,6 +1073,9 @@ window.__ModuleLoader__.load({
           : null,
         preview && preview.ok === true && preview.dryRun !== false && blocked
           ? h('div', { className: 'sk_banner err' }, t('blockedNote'))
+          : null,
+        preview && preview.ok === true && preview.directorySource === 'default-global'
+          ? h('div', { className: 'sk_note' }, t('defaultGlobalNote'))
           : null,
         preview && preview.ok === true && preview.dryRun !== false && !blocked && nonBlocking
           ? h('div', { className: 'sk_note' }, t('nonBlocking'))

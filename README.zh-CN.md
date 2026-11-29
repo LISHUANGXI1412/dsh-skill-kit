@@ -59,7 +59,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
     }
   ],
   "language": "zh",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 <cwd>/.dsh/skills（当前工作区）
+  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 $DSH_HOME/skills（全局）；写项目请显式传根目录
   "confirm": false,                             // 默认 false = 试运行，不写盘
   "force": false,                               // 覆盖已有技能时使用，原子替换
   "strict": false                               // false：只有 error 阻止写入；true：warning 也阻止
@@ -68,7 +68,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 
 生成器的保证：
 
-- **默认目录是当前工作区**：`<cwd>/.dsh/skills`（`cwd` 默认取会话工作目录），返回里始终回显解析后的 `directory` 与 `skillDir`。不会写进正在运行的 DSH profile：如果某条 RPC 路径只拿得到 profile 目录，则回退到 `$DSH_HOME/skills`；想显式写用户级根目录就传 `directory`。
+- **默认目录是用户级 `$DSH_HOME/skills`**：宿主工具只拿得到正在运行的 profile 作为 cwd，所以有意回退到共享技能根，绝不写进 `~/.dsh/profiles/<name>`。要生成到项目里，请显式传 `directory`（例如 `<项目>/.dsh/skills`）。返回里始终回显解析后的 `directory` 和 `directorySource`：`explicit`（显式传入）、`default-global`（宿主工具的正常默认）、`cwd`（确实拿到了会话工作区）。
 - `name` 校验为小写 kebab-case；技能目录固定为 `<directory>/<name>`，目录名与 frontmatter name 永远一致。
 - `description` 缺少触发句时自动补一句；「This skill ...」「用于 ...」这类弱开头会被改写成任务开头；超过目录 500 字符上限会直接拒绝，而不是悄悄截断。
 - 正文包含目的段、「何时使用」、编号步骤、护栏、参考/脚本指针与自检清单；中英文小节标题都支持。
@@ -77,7 +77,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 - spec 文本里出现占位标记（TODO/TBD/FIXME）、本机绝对路径、未闭合代码围栏时，直接给出可读错误。
 - 生成结果写入前会过 lint 闸门：默认只有 **error** 阻止写入，warning 与 info 会完整返回但不阻止；`strict: true` 时 warning 也阻止，info 永远不阻止。被拦截时返回 `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }`，且不写任何文件。
 
-返回 JSON：`files`（含完整内容）、`lint`（`summary` + `problems`）、`dryRun`、`skillDir`；真正写入时还有 `created`、`replaced` 和从磁盘重新 lint 的结果。
+返回 JSON：`files`（含完整内容）、`lint`（`summary` + `problems`）、`dryRun`、`directory`、`directorySource`、`skillDir`；真正写入时还有 `created`、`replaced` 和从磁盘重新 lint 的结果。
 
 落盘是原子的：先把整个包写进隐藏临时目录，再重命名到目标位置；`force: true` 时先移走旧目录、替换、删除备份。
 
@@ -249,7 +249,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` 共 69 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、target 分类（普通目录、技能根、混合目录、非技能 Markdown）、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入、lint 零问题与默认工作区目录）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
+`node --test` 共 70 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、target 分类（普通目录、技能根、混合目录、非技能 Markdown）、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入、lint 零问题、默认目录来源与 `directorySource` 回显）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
 
 ## 发布
 

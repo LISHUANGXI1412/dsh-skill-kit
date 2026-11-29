@@ -11,6 +11,7 @@ import {
   lintGeneratedPlan,
   planSkillGeneration,
   resolveGenerateDirectory,
+  resolveGenerateDirectoryInfo,
   writeGeneratedSkill,
 } from '../lib/generate.js'
 import { createTools } from '../lib/tools.js'
@@ -296,37 +297,38 @@ test('writeGeneratedSkill publishes atomically and honors force', async () => {
   }
 })
 
-test('resolveGenerateDirectory defaults to the current workspace .dsh/skills root', async () => {
+test('resolveGenerateDirectory reports workspace, profile fallback, and explicit sources', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-resolve-'))
   const dshHome = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-resolve-home-'))
   try {
-    const resolved = await resolveGenerateDirectory({ cwd: root, dshHome })
-    assert.equal(resolved, join(root, '.dsh', 'skills'))
+    const workspace = await resolveGenerateDirectoryInfo({ cwd: root, dshHome })
+    assert.deepEqual(workspace, { directory: join(root, '.dsh', 'skills'), source: 'cwd' })
+    assert.equal(await resolveGenerateDirectory({ cwd: root, dshHome }), workspace.directory)
 
-    const explicit = await resolveGenerateDirectory({ cwd: root, directory: 'custom-skills', dshHome })
-    assert.equal(explicit, join(root, 'custom-skills'))
+    const explicit = await resolveGenerateDirectoryInfo({ cwd: root, directory: 'custom-skills', dshHome })
+    assert.deepEqual(explicit, { directory: join(root, 'custom-skills'), source: 'explicit' })
 
-    // Running from the DSH profile (RPC without a session cwd) must never nest a
-    // generated skill inside ~/.dsh/profiles/<name>.
+    // The normal Host-tool path only knows the running profile, so the default is
+    // the user-global root and must never nest a skill inside the profile.
     const profileCwd = join(root, '.dsh', 'profiles', 'clean')
     await mkdir(profileCwd, { recursive: true })
-    const profileDefault = await resolveGenerateDirectory({ cwd: profileCwd, dshHome })
-    assert.equal(profileDefault, join(dshHome, 'skills'))
-    assert.doesNotMatch(profileDefault.replace(/\\/g, '/'), /\.dsh\/profiles\//)
+    const profileDefault = await resolveGenerateDirectoryInfo({ cwd: profileCwd, dshHome })
+    assert.deepEqual(profileDefault, { directory: join(dshHome, 'skills'), source: 'default-global' })
+    assert.doesNotMatch(profileDefault.directory.replace(/\\/g, '/'), /\.dsh\/profiles\//)
 
-    const profileExplicit = await resolveGenerateDirectory({
+    const profileExplicit = await resolveGenerateDirectoryInfo({
       cwd: profileCwd,
       directory: 'E:/explicit-skills',
       dshHome,
     })
-    assert.equal(profileExplicit, 'E:\\explicit-skills')
+    assert.deepEqual(profileExplicit, { directory: 'E:\\explicit-skills', source: 'explicit' })
   } finally {
     await rm(root, { recursive: true, force: true })
     await rm(dshHome, { recursive: true, force: true })
   }
 })
 
-test('skill_generate defaults its directory to the session working directory', async () => {
+test('skill_generate uses the session workspace when the host provides it', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-tool-default-'))
   try {
     const ctx = { workingDirectory: { ensure: async () => root } }
@@ -337,9 +339,32 @@ test('skill_generate defaults its directory to the session working directory', a
     assert.equal(result.ok, true)
     assert.equal(result.dryRun, true)
     assert.equal(result.directory, join(root, '.dsh', 'skills'))
+    assert.equal(result.directorySource, 'cwd')
     assert.equal(result.skillDir, join(root, '.dsh', 'skills', 'release-notes'))
   } finally {
     await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('skill_generate defaults to the user-global root when no session workspace is available', async () => {
+  const profileRoot = join(tmpdir(), `dsh-skill-kit-profile-${Date.now()}`)
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-global-home-'))
+  try {
+    await mkdir(join(profileRoot, '.dsh', 'profiles', 'clean'), { recursive: true })
+    const profileCwd = join(profileRoot, '.dsh', 'profiles', 'clean')
+    const tools = Object.fromEntries(
+      createTools({}, { cwd: profileCwd, dshHome, maxSkills: 50 }).map((tool) => [tool.name, tool]),
+    )
+    const result = JSON.parse(await tools.skill_generate.execute({ ...EN_SPEC }, {}))
+    assert.equal(result.ok, true)
+    assert.equal(result.dryRun, true)
+    assert.equal(result.directory, join(dshHome, 'skills'))
+    assert.equal(result.directorySource, 'default-global')
+    assert.equal(result.skillDir, join(dshHome, 'skills', 'release-notes'))
+    assert.doesNotMatch(result.skillDir.replace(/\\/g, '/'), /\.dsh\/profiles\//)
+  } finally {
+    await rm(profileRoot, { recursive: true, force: true })
+    await rm(dshHome, { recursive: true, force: true })
   }
 })
 
@@ -352,6 +377,8 @@ test('skill_generate defaults to a dry run that writes nothing', async () => {
     )
     assert.equal(result.ok, true)
     assert.equal(result.dryRun, true)
+    assert.equal(result.directory, root)
+    assert.equal(result.directorySource, 'explicit')
     assert.equal(result.files.length, 3)
     assert.equal(result.lint.summary.total, 0)
     assert.match(result.files[0].content, /## Procedure/)
