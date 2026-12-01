@@ -59,7 +59,7 @@ Restart DSH once after installing so the Host half and the panel are both presen
     }
   ],
   "language": "en",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to $DSH_HOME/skills (global); pass a project root explicitly
+  "directory": "E:\\project\\.dsh\\skills",     // optional; defaults to <workspace>/.dsh/skills, or $DSH_HOME/skills without a workspace
   "confirm": false,                             // default false = dry run, writes nothing
   "force": false,                               // replace an existing skill, atomic swap
   "strict": false                               // false: only errors block writes; true: warnings too
@@ -68,18 +68,18 @@ Restart DSH once after installing so the Host half and the panel are both presen
 
 What the generator guarantees:
 
-- **The default directory is the user-global `$DSH_HOME/skills`.** The Host tool only knows the running profile as its cwd, so it deliberately falls back to the shared root and never writes inside `~/.dsh/profiles/<name>`. To generate into a project, pass `directory` explicitly (for example `<project>/.dsh/skills`). The result echoes the resolved `directory` plus `directorySource`: `explicit` (you passed it), `default-global` (the normal Host-tool default), or `cwd` (a real session workspace was available).
+- **The default directory follows the caller.** When a real session workspace is available the bundle goes to `<workspace>/.dsh/skills` (`directorySource: "cwd"`). When the host only exposes its profile or its installation directory (the Web panel has no session workspace), it falls back to the shared `$DSH_HOME/skills` (`directorySource: "default-global"`), so it never writes inside `~/.dsh/profiles/<name>` or the app bundle. Pass `directory` (for example `<project>/.dsh/skills`) to choose explicitly (`directorySource: "explicit"`).
 - `name` is validated as lowercase kebab-case; the skill directory is `<directory>/<name>`, so the file name and directory always match.
 - `description` gets a concrete trigger appended if missing, weak openings such as "This skill ..." are rewritten, and descriptions over the 500-character catalog cap are rejected instead of silently truncated.
 - The body contains a purpose paragraph, "When to use", numbered procedure steps, guardrails, reference/script pointers, and a self-check list. English and Chinese section labels are both supported.
-- Every referenced resource is written in the same pass, so the linter never sees a dangling path.
+- Resource paths are normalized (`references//notes/./policy.md` becomes `references/notes/policy.md`) and Windows-ambiguous names (`: ? * " < > |`, reserved device names, trailing dots/spaces) are rejected before writing. Every referenced resource is written in the same pass, and the bundle is re-linted from disk after the write; an on-disk `RESOURCE_MISSING` rolls the write back instead of reporting success.
 - A body over ~4,000 characters with no references automatically gets a `references/detail.md` split.
-- Spec text containing placeholder markers (TODO/TBD/FIXME), absolute local paths, or an unbalanced code fence is rejected with a readable message.
+- Every user-authored field (title, description, when-to-use lines, procedure, reference title/when-to-read/content, script description/content) is checked for placeholder markers and absolute local paths. A `whenToRead` that names a bundle path is rejected because SKILL.md already renders that path. Unbalanced code fences are rejected with a readable message.
 - The generated bundle is linted before writing. By default only **errors** block; warnings and infos are returned in full but do not block. With `strict: true`, warnings block too; infos never block. A blocked result is `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }` and writes nothing.
 
 The result is JSON: `files` (with full content), `lint` (`summary` + `problems`), `dryRun`, `directory`, `directorySource`, `skillDir`, and on a real write `created`, `replaced`, and a re-lint from disk.
 
-Writing is atomic: the bundle is written into a hidden temp directory and renamed into place. With `force: true` the existing directory is moved aside, replaced, and the backup removed.
+Writing is atomic: the bundle is written into a hidden staging directory beside the skills root (never inside it, so discovery cannot see a half-written skill) and renamed into place. With `force: true` the existing directory is moved aside, replaced, verified, and only then removed; if the on-disk re-lint fails, the new directory is removed and the backup restored.
 
 ### `skill_lint`
 
@@ -167,6 +167,8 @@ The composer gets a **Skills** dropdown from the list slot `conversation.input.l
 | Custom skill roots | plugin `skillRoots` | 300 |
 | User · `$DSH_HOME/skills` | `$DSH_HOME/skills` | 400 |
 | User · `~/.agents/skills` | `~/.agents/skills` | 500 |
+
+Host tools scan the agent's workspace. The panel/loader RPC has no session context: when the process runs from the app installation directory (or a profile) and no `cwd` config is set, project rows are suppressed and only custom/user roots are scanned, with the actual roots shown in the UI. Set the plugin `cwd` if the panel must scan a specific project.
 
 The picker has a search box that filters by name, title, or description, shows the first line of each description, and has explicit loading / empty / failure states. Data comes from the Host RPC `skillKit/listSkills`, which reuses the same discovery contract as `skill_lint` and returns a grouped list:
 
@@ -271,7 +273,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` runs 70 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, target classification (ordinary directory, skill root, mixed directory, non-skill Markdown), report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, lint-clean output, default-directory sources, and the `directorySource` echo), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation.
+`node --test` runs 86 cases covering frontmatter parsing, lint rules, collection conflicts, discovery, target classification (ordinary directory, skill root, mixed directory, non-skill Markdown), report assembly, tool wiring, scaffold writing, the generator (English and Chinese rendering, dry run, force replacement, atomic writes, lint-clean output, default-directory sources, and the `directorySource` echo), the lint gate (errors always block, warnings only in strict mode, infos never), and the skill loader's list formatting, grouping, empty state, and failure degradation. It also pins the RPC wire contract by reflecting host parameter names against the panel's args, the installation-directory cwd fallback, resource-path normalization and post-write rollback, Unicode/space/colon resource references, truncation dropped counts, and the transient-artifact discovery skip.
 
 ## Publish
 

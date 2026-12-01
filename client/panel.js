@@ -33,7 +33,7 @@ window.__ModuleLoader__.load({
       procPh: 'Collect the merged pull requests since the last tag.\nGroup changes by type.\nWrite the note and verify every entry.',
       fldLanguage: 'Body language',
       fldDirectory: 'Skills root (optional)',
-      dirPh: 'defaults to $DSH_HOME/skills; use <project>/.dsh/skills for a project',
+      dirPh: 'defaults to <workspace>/.dsh/skills, or $DSH_HOME/skills when the host has no workspace',
       withReference: 'Add a references/example.md for progressive disclosure',
       strictLabel: 'Strict: block writing on warnings too',
       confirmWriteTitle: 'Write the generated skill to disk?',
@@ -50,7 +50,7 @@ window.__ModuleLoader__.load({
       wroteNote: 'Written atomically and re-linted from disk.',
       writtenTo: 'Skill directory',
       defaultGlobalNote:
-        'Generated under the user-global $DSH_HOME/skills. Pass a skills root such as <project>/.dsh/skills to generate into a project.',
+        'This Host has no session workspace, so the skill goes to the user-global $DSH_HOME/skills. Pass a project root such as <project>/.dsh/skills to choose one explicitly.',
       genFailed: 'Generation failed',
       blockedNote: 'The preview has lint problems. Nothing is written until the spec is clean.',
       showFile: 'show content',
@@ -73,10 +73,11 @@ window.__ModuleLoader__.load({
       colSource: 'Source',
       colIssues: 'Issues',
       colDescription: 'Description',
-      roots: 'Roots',
+      roots: 'Actual scanned roots',
       show: 'show details',
       hide: 'hide details',
       truncated: 'The skill list was capped; raise maxSkills in the plugin config to inspect more.',
+      truncatedDropped: '{n} skill(s) were not inspected.',
       duplicate: 'Duplicate name',
       body: 'body',
       chars: 'chars',
@@ -97,6 +98,9 @@ window.__ModuleLoader__.load({
       loaderChipTitle: 'Selected skill. Click to copy its load prompt.',
       loaderClear: 'Clear the selected skill',
       loaderRetry: 'Reload skills',
+      loaderTruncated: 'The list is capped; {n} more skill(s) were not shown. Raise maxSkills to list them.',
+      loaderErrors: '{n} root(s) could not be read.',
+      loaderScanned: 'Scanned:',
       rootProjectDsh: 'Project · .dsh/skills',
       rootProjectAgents: 'Project · .agents/skills',
       rootCustom: 'Custom skill roots',
@@ -129,7 +133,7 @@ window.__ModuleLoader__.load({
       procPh: '收集上一个发布标签之后的合并 PR。\n按变更类型分组。\n写出说明并核对每个条目。',
       fldLanguage: '正文语言',
       fldDirectory: '技能根目录（可选）',
-      dirPh: '默认 $DSH_HOME/skills；写项目填 <项目>/.dsh/skills',
+      dirPh: '默认 <工作区>/.dsh/skills；宿主没有工作区时退回 $DSH_HOME/skills',
       withReference: '附带 references/example.md，用于渐进披露',
       strictLabel: '严格模式：warning 也阻止写入',
       confirmWriteTitle: '确认把生成的技能写入磁盘？',
@@ -145,7 +149,7 @@ window.__ModuleLoader__.load({
       dryNote: '试运行：没有写入任何文件。确认文件后再写入。',
       wroteNote: '已原子写入，并从磁盘重新 lint。',
       writtenTo: '技能目录',
-      defaultGlobalNote: '默认写入用户级 $DSH_HOME/skills。要生成到项目，请填写技能根目录，例如 <项目>/.dsh/skills。',
+      defaultGlobalNote: '当前宿主没有会话工作区，因此写入用户级 $DSH_HOME/skills。要生成到项目，请显式填写技能根目录，例如 <项目>/.dsh/skills。',
       genFailed: '生成失败',
       blockedNote: '预览存在 lint 问题；在 spec 修好之前不会写入任何文件。',
       showFile: '展开内容',
@@ -167,10 +171,11 @@ window.__ModuleLoader__.load({
       colSource: '来源',
       colIssues: '问题',
       colDescription: '描述',
-      roots: '扫描根目录',
+      roots: '实际扫描根目录',
       show: '展开详情',
       hide: '收起详情',
       truncated: '技能数量已截断；调大插件配置里的 maxSkills 可检查更多。',
+      truncatedDropped: '还有 {n} 个技能未检查。',
       duplicate: '重名',
       body: '正文',
       chars: '字符',
@@ -191,6 +196,9 @@ window.__ModuleLoader__.load({
       loaderChipTitle: '已选技能；点击可复制加载提示词。',
       loaderClear: '清除已选技能',
       loaderRetry: '重新加载技能',
+      loaderTruncated: '列表已截断；还有 {n} 个技能没有显示，调大 maxSkills 可查看。',
+      loaderErrors: '有 {n} 个根目录读取失败。',
+      loaderScanned: '实际扫描：',
       rootProjectDsh: '项目 · .dsh/skills',
       rootProjectAgents: '项目 · .agents/skills',
       rootCustom: '自定义技能根目录',
@@ -294,6 +302,8 @@ window.__ModuleLoader__.load({
       '.skl_empty { padding: 14px 4px; font-size: 12px; line-height: 1.5; opacity: .8; }',
       '.skl_empty small { display: block; margin-top: 4px; opacity: .7; font-size: 11px; }',
       '.skl_foot { font-size: 10.5px; opacity: .55; line-height: 1.45; border-top: 1px solid rgba(127,127,127,.18); padding-top: 6px; }',
+      '.skl_notice { font-size: 10.5px; line-height: 1.45; color: #f97316; }',
+      '.skl_roots { font-size: 10px; opacity: .5; line-height: 1.4; word-break: break-all; }',
       '@media (max-width: 900px) { .sk_form { grid-template-columns: 1fr; } .sk_split { grid-template-columns: 1fr; } }',
     ].join('\n')
 
@@ -350,10 +360,12 @@ window.__ModuleLoader__.load({
           return call('skillLint', 'snapshot', {})
         },
         preview: function (spec) {
-          return call('skillLint', 'generatePreview', spec)
+          // The Host method has one parameter named `spec`; source-mode Typert
+          // descriptors use that name as the wire field and reject flat fields.
+          return call('skillLint', 'generatePreview', { spec: spec })
         },
         write: function (spec) {
-          return call('skillLint', 'generateWrite', spec)
+          return call('skillLint', 'generateWrite', { spec: spec })
         },
         listSkills: function () {
           return call('skillKit', 'listSkills', {})
@@ -462,7 +474,9 @@ window.__ModuleLoader__.load({
       try {
         if (typeof actions.captureInsertion !== 'function' || typeof actions.insertText !== 'function') return false
         const span = actions.captureInsertion()
-        return actions.insertText(text, span) !== false
+        const start = span && typeof span.start === 'number' ? span.start : 0
+        const payload = start > 0 ? '\n\n' + text : text
+        return actions.insertText(payload, span) !== false
       } catch {
         return false
       }
@@ -635,6 +649,18 @@ window.__ModuleLoader__.load({
           return entry.items.length > 0
         })
       const total = data && Array.isArray(data.skills) ? data.skills.length : 0
+      const roots = data && Array.isArray(data.roots) ? data.roots : []
+      const notices = []
+      if (data && data.truncated) {
+        notices.push(t('loaderTruncated').replace('{n}', String(data.dropped || 0)))
+      }
+      if (data && Array.isArray(data.errors) && data.errors.length > 0) {
+        notices.push(
+          t('loaderErrors').replace('{n}', String(data.errors.length)) +
+            ' ' +
+            (data.errors[0] && data.errors[0].message ? data.errors[0].message : ''),
+        )
+      }
 
       return h(
         'div',
@@ -753,6 +779,22 @@ window.__ModuleLoader__.load({
                           }),
                         )
                       }),
+              notices.length > 0
+                ? h(
+                    'div',
+                    { className: 'skl_notice' },
+                    notices.map(function (notice, index) {
+                      return h('div', { key: 'notice:' + index }, notice)
+                    }),
+                  )
+                : null,
+              roots.length > 0
+                ? h(
+                    'div',
+                    { className: 'skl_roots' },
+                    t('loaderScanned') + ' ' + roots.map(function (root) { return root.path }).join(' · '),
+                  )
+                : null,
               h('div', { className: 'skl_foot' }, t('loaderHint')),
             )
           : null,
@@ -844,6 +886,11 @@ window.__ModuleLoader__.load({
       const [failure, setFailure] = React.useState(null)
       const [busy, setBusy] = React.useState('')
 
+      function invalidatePreview() {
+        setPreview(null)
+        setPreviewSpec(null)
+      }
+
       function update(field) {
         return function (event) {
           const value = event && event.target ? event.target.value : event
@@ -852,6 +899,7 @@ window.__ModuleLoader__.load({
             next[field] = value
             return next
           })
+          invalidatePreview()
         }
       }
 
@@ -859,11 +907,12 @@ window.__ModuleLoader__.load({
         const spec = buildSpec(form)
         setBusy('preview')
         setFailure(null)
-        setPreviewSpec(spec)
+        invalidatePreview()
         api
           .preview(spec)
           .then(function (value) {
             setPreview(value)
+            setPreviewSpec(spec)
           })
           .catch(function (error) {
             setFailure({ code: error && error.code, message: (error && error.message) || String(error) })
@@ -874,9 +923,10 @@ window.__ModuleLoader__.load({
       }
 
       function runWrite() {
-        // The previewed spec is what the confirmation dialog lists, so an edit made
-        // after previewing cannot write different files than the user approved.
-        const spec = previewSpec || buildSpec(form)
+        // Only the exact spec a successful preview produced may be written. Any
+        // edit clears both, so the confirmation dialog cannot describe another file.
+        const spec = previewSpec
+        if (spec === null) return
         const files = preview && Array.isArray(preview.files) ? preview.files : []
         const paths = files.map(function (file) {
           return file.path
@@ -1007,6 +1057,7 @@ window.__ModuleLoader__.load({
                     next.withReference = checked
                     return next
                   })
+                  invalidatePreview()
                 },
               }),
               t('withReference'),
@@ -1028,6 +1079,7 @@ window.__ModuleLoader__.load({
                     next.strict = checked
                     return next
                   })
+                  invalidatePreview()
                 },
               }),
               t('strictLabel'),
@@ -1047,7 +1099,8 @@ window.__ModuleLoader__.load({
             {
               className: 'sk_btn',
               type: 'button',
-              disabled: busy !== '' || !preview || preview.ok === false || blocked,
+              disabled:
+                busy !== '' || !preview || !previewSpec || preview.ok === false || blocked || preview.dryRun === false,
               onClick: runWrite,
             },
             busy === 'write' ? t('writing') : t('write'),
@@ -1232,11 +1285,19 @@ window.__ModuleLoader__.load({
                   index > 0 ? ' · ' : '',
                   h('code', null, root.source),
                   ' ' + (root.exists ? root.count : '—') + ' @ ' + root.path,
+                  root.error ? h('span', null, ' ⚠ ' + root.error) : null,
                 )
               }),
             )
           : null,
-        data && data.truncated ? h('div', { className: 'sk_note' }, t('truncated')) : null,
+        data && data.truncated
+          ? h(
+              'div',
+              { className: 'sk_note' },
+              t('truncated') +
+                (data.dropped > 0 ? ' ' + t('truncatedDropped').replace('{n}', String(data.dropped)) : ''),
+            )
+          : null,
         data && Array.isArray(data.notices) && data.notices.length > 0
           ? data.notices.map(function (notice, index) {
               return h('div', { className: 'sk_note', key: 'notice:' + index }, notice.message)

@@ -258,6 +258,22 @@ test('buildReport on a mixed directory skips non-skill Markdown without errors',
   }
 })
 
+test('discoverRoot ignores generator staging and backup leftovers', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-transient-'))
+  try {
+    await makeSkill(root, 'real-skill')
+    await makeSkill(root, '.real-skill.tmp-abc')
+    await makeSkill(root, '.real-skill.old-def')
+    const discovered = await discoverRoot({ path: root, source: 'test', rank: 1 })
+    assert.deepEqual(
+      discovered.skills.map((skill) => skill.name),
+      ['real-skill'],
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('buildReport skips a direct non-skill Markdown target with an info notice', async () => {
   const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-direct-md-'))
   try {

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -295,6 +295,132 @@ test('writeGeneratedSkill publishes atomically and honors force', async () => {
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('resource paths are canonicalized and Windows-ambiguous names are rejected', () => {
+  const canonical = planSkillGeneration({
+    ...EN_SPEC,
+    scripts: [],
+    references: [{ path: 'references//notes/./my policy.md', title: 'Policy' }],
+  })
+  assert.deepEqual(
+    canonical.files.map((file) => file.path),
+    ['SKILL.md', 'references/notes/my policy.md'],
+  )
+  assert.ok(!codes(lintPlanFiles(canonical)).includes('RESOURCE_MISSING'))
+
+  for (const bad of [
+    ['references/a:b.md', /Windows cannot store/],
+    ['references/a?.md', /Windows cannot store/],
+    ['references/.. /x.md', /trailing space or dot/],
+    ['references/./../x.md', /inside the skill directory/],
+    ['references/CON/x.md', /reserved name/],
+  ]) {
+    assert.throws(
+      () => planSkillGeneration({ ...EN_SPEC, references: [{ path: bad[0], title: 'Bad' }] }),
+      bad[1],
+    )
+  }
+})
+
+test('writeGeneratedSkill verifies the on-disk lint and rolls back a broken write', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-verify-'))
+  try {
+    const good = planSkillGeneration(EN_SPEC)
+    await writeGeneratedSkill({ directory: root, plan: good })
+    const original = await readFile(join(root, 'release-notes', 'SKILL.md'), 'utf8')
+
+    const broken = planSkillGeneration(EN_SPEC)
+    broken.files = broken.files.map((file) =>
+      file.path === 'SKILL.md'
+        ? { ...file, content: file.content + '\nSee `references/missing.md` for details.\n' }
+        : file,
+    )
+    await assert.rejects(
+      () => writeGeneratedSkill({ directory: root, plan: broken, force: true }),
+      (error) => error instanceof Error && error.code === 'GENERATED_SKILL_INVALID',
+    )
+    assert.equal(await readFile(join(root, 'release-notes', 'SKILL.md'), 'utf8'), original)
+
+    const freshRoot = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-verify-new-'))
+    try {
+      await assert.rejects(
+        () => writeGeneratedSkill({ directory: freshRoot, plan: broken }),
+        (error) => error instanceof Error && error.code === 'GENERATED_SKILL_INVALID',
+      )
+      await assert.rejects(() => stat(join(freshRoot, 'release-notes')))
+    } finally {
+      await rm(freshRoot, { recursive: true, force: true })
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('staging and backups stay outside the scanned skills root', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-scratch-'))
+  try {
+    const plan = planSkillGeneration(EN_SPEC)
+    await writeGeneratedSkill({ directory: root, plan })
+    assert.deepEqual(await readdir(root), ['release-notes'])
+    const parent = await readdir(dirname(root))
+    assert.ok(!parent.some((name) => name.startsWith(`.${root.split(/[\\/]/).pop()}.tmp-`)))
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('an installation-directory cwd falls back to the user-global root', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-install-'))
+  const dshHome = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-install-home-'))
+  try {
+    const installCwd = join(root, 'DSH NEXT', 'resources', 'app.asar')
+    const info = await resolveGenerateDirectoryInfo({ cwd: installCwd, dshHome })
+    assert.deepEqual(info, { directory: join(dshHome, 'skills'), source: 'default-global' })
+
+    // A bare app root has no resources/app segment; the bundle marker on disk
+    // must still identify it as an installation directory.
+    const bareRoot = join(root, 'DSH NEXT')
+    await mkdir(join(bareRoot, 'resources'), { recursive: true })
+    await writeFile(join(bareRoot, 'resources', 'app.asar'), '', 'utf8')
+    const bare = await resolveGenerateDirectoryInfo({ cwd: bareRoot, dshHome })
+    assert.deepEqual(bare, { directory: join(dshHome, 'skills'), source: 'default-global' })
+  } finally {
+    await rm(root, { recursive: true, force: true })
+    await rm(dshHome, { recursive: true, force: true })
+  }
+})
+
+test('hazard checks cover title, whenToRead, reference title, and script content', () => {
+  assert.throws(() => planSkillGeneration({ ...EN_SPEC, title: 'TODO Notes' }), /placeholder marker/)
+  assert.throws(
+    () => planSkillGeneration({ ...EN_SPEC, title: 'C:\\Users\\me\\notes' }),
+    /absolute local path/,
+  )
+  assert.throws(
+    () =>
+      planSkillGeneration({
+        ...EN_SPEC,
+        references: [{ ...EN_SPEC.references[0], whenToRead: 'read references/checklist.md first' }],
+      }),
+    /bundle path/,
+  )
+  assert.throws(
+    () =>
+      planSkillGeneration({
+        ...EN_SPEC,
+        references: [{ ...EN_SPEC.references[0], title: 'TODO reference' }],
+      }),
+    /placeholder marker/,
+  )
+  assert.throws(
+    () =>
+      planSkillGeneration({
+        ...EN_SPEC,
+        scripts: [{ ...EN_SPEC.scripts[0], content: '#!/usr/bin/env node\n// TODO implement\n' }],
+      }),
+    /placeholder marker/,
+  )
 })
 
 test('resolveGenerateDirectory reports workspace, profile fallback, and explicit sources', async () => {

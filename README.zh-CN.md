@@ -59,7 +59,7 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
     }
   ],
   "language": "zh",                             // "en" | "zh"
-  "directory": "E:\\project\\.dsh\\skills",     // 可选，默认 $DSH_HOME/skills（全局）；写项目请显式传根目录
+  "directory": "E:\\project\\.dsh\\skills",     // 可选；默认 <工作区>/.dsh/skills，没有工作区时退回 $DSH_HOME/skills
   "confirm": false,                             // 默认 false = 试运行，不写盘
   "force": false,                               // 覆盖已有技能时使用，原子替换
   "strict": false                               // false：只有 error 阻止写入；true：warning 也阻止
@@ -68,18 +68,18 @@ npm.cmd install --no-save @deepseek-ai/dsh-typert-protocol@0.2.1-rc.2
 
 生成器的保证：
 
-- **默认目录是用户级 `$DSH_HOME/skills`**：宿主工具只拿得到正在运行的 profile 作为 cwd，所以有意回退到共享技能根，绝不写进 `~/.dsh/profiles/<name>`。要生成到项目里，请显式传 `directory`（例如 `<项目>/.dsh/skills`）。返回里始终回显解析后的 `directory` 和 `directorySource`：`explicit`（显式传入）、`default-global`（宿主工具的正常默认）、`cwd`（确实拿到了会话工作区）。
+- **默认目录取决于调用方**：确实拿到会话工作区时写入 `<工作区>/.dsh/skills`（`directorySource: "cwd"`）；宿主只暴露 profile 或安装目录时（Web 面板没有会话工作区），回退到共享的 `$DSH_HOME/skills`（`directorySource: "default-global"`），因此绝不会写进 `~/.dsh/profiles/<name>` 或应用安装目录。也可以显式传 `directory`（例如 `<项目>/.dsh/skills`，`directorySource: "explicit"`）。
 - `name` 校验为小写 kebab-case；技能目录固定为 `<directory>/<name>`，目录名与 frontmatter name 永远一致。
 - `description` 缺少触发句时自动补一句；「This skill ...」「用于 ...」这类弱开头会被改写成任务开头；超过目录 500 字符上限会直接拒绝，而不是悄悄截断。
 - 正文包含目的段、「何时使用」、编号步骤、护栏、参考/脚本指针与自检清单；中英文小节标题都支持。
-- 正文点名的每个资源都会在同一次生成中写出，不会出现悬空路径。
+- 资源路径会先规范化（`references//notes/./policy.md` 变成 `references/notes/policy.md`）；Windows 歧义字符（`: ? * " < > |`）、保留设备名、尾随点/空格会在写盘前拒绝。正文点名的每个资源都在同一次生成中写出，写盘后还会从磁盘重新 lint；若磁盘上出现 `RESOURCE_MISSING`，整次写入回滚，而不是报告成功。
 - 正文超过约 4000 字符且没有 references 时，自动拆分出 `references/detail.md`。
-- spec 文本里出现占位标记（TODO/TBD/FIXME）、本机绝对路径、未闭合代码围栏时，直接给出可读错误。
+- 所有用户可写字段（title、description、何时使用、步骤、reference 的 title/whenToRead/content、script 的 description/content）都会检查占位标记与本机绝对路径；`whenToRead` 里若写了 bundle 路径会直接拒绝，因为 SKILL.md 已经渲染该路径。未闭合代码围栏也会给出可读错误。
 - 生成结果写入前会过 lint 闸门：默认只有 **error** 阻止写入，warning 与 info 会完整返回但不阻止；`strict: true` 时 warning 也阻止，info 永远不阻止。被拦截时返回 `{ ok: false, error: { code: "LINT_FAILED", message, blockedBy: { errors, warnings, infos } }, lint }`，且不写任何文件。
 
 返回 JSON：`files`（含完整内容）、`lint`（`summary` + `problems`）、`dryRun`、`directory`、`directorySource`、`skillDir`；真正写入时还有 `created`、`replaced` 和从磁盘重新 lint 的结果。
 
-落盘是原子的：先把整个包写进隐藏临时目录，再重命名到目标位置；`force: true` 时先移走旧目录、替换、删除备份。
+落盘是原子的：先把整个包写进技能根**旁边**的隐藏暂存目录（不放进技能根，避免 discovery 看到半成品），再重命名到目标位置；`force: true` 时先移走旧目录、替换、从磁盘复查，最后才删除备份；复查失败会删除新目录并恢复备份。
 
 ### `skill_lint`
 
@@ -145,6 +145,8 @@ Web 客户端注册 `conversation.view` 标签页（「技能」/「Skills」）
 | 自定义技能根目录 | 插件 `skillRoots` | 300 |
 | 用户 · `$DSH_HOME/skills` | `$DSH_HOME/skills` | 400 |
 | 用户 · `~/.agents/skills` | `~/.agents/skills` | 500 |
+
+宿主工具扫描的是 agent 的工作区；面板/加载器的 RPC 没有会话上下文。当进程从应用安装目录（或 profile）启动、且没有配置插件 `cwd` 时，会隐藏项目根目录，只扫描自定义/用户根目录，并在界面里显示「实际扫描」的路径。需要面板扫描某个项目时，请设置插件 `cwd`。
 
 下拉框带搜索（按名称、标题、描述过滤），显示每项描述首行，并有明确的加载中 / 空 / 失败状态。数据来自宿主 RPC `skillKit/listSkills`，它复用与 `skill_lint` 相同的发现逻辑并返回分组列表：
 
@@ -249,7 +251,7 @@ node --test
 npm.cmd pack --dry-run
 ```
 
-`node --test` 共 70 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、target 分类（普通目录、技能根、混合目录、非技能 Markdown）、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入、lint 零问题、默认目录来源与 `directorySource` 回显）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。
+`node --test` 共 86 个用例，覆盖 frontmatter 解析、lint 规则、跨技能重名、发现、target 分类（普通目录、技能根、混合目录、非技能 Markdown）、报告组装、工具接线、scaffold 写盘、生成器（中英文渲染、试运行、force 替换、原子写入、lint 零问题、默认目录来源与 `directorySource` 回显）、lint 闸门（error 永远阻止、warning 仅严格模式阻止、info 永不阻止），以及技能加载器的列表格式化、分组、空状态与失败降级。另含 RPC wire 契约反射、安装目录 cwd 回退、资源路径规范化与写后回滚、Unicode/空格/冒号资源引用、截断丢弃计数、临时产物发现跳过等回归用例。
 
 ## 发布
 

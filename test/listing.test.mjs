@@ -173,6 +173,21 @@ test('collectSkills caps the list and reports truncation', async () => {
   })
   assert.equal(result.skills.length, 2)
   assert.equal(result.truncated, true)
+  assert.equal(result.dropped, 1)
+})
+
+test('collectSkills treats a null maxSkills as the default, not as one skill', async () => {
+  const entries = [skillEntry('/skills/a', 'a'), skillEntry('/skills/a', 'b'), skillEntry('/skills/a', 'c')]
+  const result = await collectSkills({
+    cwd: '/workspace',
+    descriptors: [descriptor('project-dsh', '/skills/a', 100)],
+    maxSkills: null,
+    discover: async () => ({ exists: true, skills: entries }),
+    readText: async () => ALPHA,
+  })
+  assert.equal(result.skills.length, 3)
+  assert.equal(result.truncated, false)
+  assert.equal(result.dropped, 0)
 })
 
 test('firstLine keeps one trimmed line and caps very long text', () => {

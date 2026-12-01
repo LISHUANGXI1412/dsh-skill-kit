@@ -169,6 +169,37 @@ test('a referenced but missing resource warns RESOURCE_MISSING', () => {
   assert.ok(!codes(present).includes('RESOURCE_MISSING'))
 })
 
+test('resource references keep spaces, non-ASCII characters, and explicit paths', () => {
+  const body = GOOD_BODY.replace(
+    '## Self-check',
+    [
+      'See `references/my policy.md`, `references/规范.md`, and "references/a:b.md".',
+      '',
+      '## Self-check',
+    ].join('\n'),
+  )
+  const base = {
+    text: textFor({ body }),
+    path: join(PACKAGE_ROOT, 'skills', 'good-skill', 'SKILL.md'),
+    directory: join(PACKAGE_ROOT, 'skills', 'good-skill'),
+  }
+
+  const present = lintSkill({
+    ...base,
+    existingResources: ['references/my policy.md', 'references/规范.md', 'references/a:b.md'],
+  })
+  assert.ok(!codes(present).includes('RESOURCE_MISSING'))
+
+  const missing = lintSkill({ ...base, existingResources: [] })
+  const paths = missing.problems
+    .filter((problem) => problem.code === 'RESOURCE_MISSING')
+    .map((problem) => problem.message)
+  assert.equal(paths.length, 3)
+  assert.ok(paths.some((message) => message.includes('references/my policy.md')))
+  assert.ok(paths.some((message) => message.includes('references/规范.md')))
+  assert.ok(paths.some((message) => message.includes('references/a:b.md')))
+})
+
 test('a directory/name mismatch warns but stays a valid skill', () => {
   const result = lintSkill({
     text: textFor({}),
