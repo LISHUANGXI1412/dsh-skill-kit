@@ -35,7 +35,7 @@ export function apply(ctx, config = {}) {
   }
 
   import('./lib/remote.mjs')
-    .then((module) => {
+    .then(async (module) => {
       for (const className of ['SkillLintRemoteService', 'SkillKitRemoteService']) {
         const ServiceClass = module[className]
         if (typeof ServiceClass !== 'function') {
@@ -43,7 +43,8 @@ export function apply(ctx, config = {}) {
           continue
         }
         try {
-          ctx.plugin(ServiceClass, settings)
+          // Await the fiber so a construction/init failure is logged here.
+          await ctx.plugin(ServiceClass, settings)
         } catch (error) {
           console.error(`[dsh-skill-kit] remote service ${className} failed to register:`, error)
         }

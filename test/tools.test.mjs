@@ -87,3 +87,32 @@ test('skill_scaffold validates the name and description in-band', async () => {
   const badDescription = JSON.parse(await tools.skill_scaffold.execute({ name: 'ok-name', description: '  ' }, {}))
   assert.equal(badDescription.error.code, 'INVALID_DESCRIPTION')
 })
+
+test('skill_lint resolves the session cwd through ctx.get("workingDirectory") (no inject required)', async () => {
+  // New DSH (cordis 4.2) throws on `ctx.workingDirectory` unless the plugin
+  // declared that service in `inject`. This plugin injects only `tools`, so it
+  // must read the service with `ctx.get()`. A fake ctx exposing only `get`
+  // fails with the old property access (falls back to settings.cwd/process.cwd).
+  const workingDirectory = await mkdtemp(join(tmpdir(), 'dsh-skill-kit-cwd-'))
+  try {
+    const ctx = {
+      get(name) {
+        if (name !== 'workingDirectory') return undefined
+        return {
+          ensure: async (agent, signal) => {
+            assert.equal(agent.id, 'agent-1')
+            assert.equal(signal, undefined)
+            return workingDirectory
+          },
+        }
+      },
+    }
+    const tools = createTools(ctx, { cwd: PACKAGE_ROOT, maxSkills: 5 })
+    const lint = tools.find((tool) => tool.name === 'skill_lint')
+    const result = JSON.parse(await lint.execute({}, { agent: { id: 'agent-1' } }))
+    assert.equal(result.ok, true)
+    assert.equal(result.cwd, workingDirectory)
+  } finally {
+    await rm(workingDirectory, { recursive: true, force: true })
+  }
+})
