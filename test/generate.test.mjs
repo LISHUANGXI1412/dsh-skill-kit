@@ -385,6 +385,12 @@ test('an installation-directory cwd falls back to the user-global root', async (
     await writeFile(join(bareRoot, 'resources', 'app.asar'), '', 'utf8')
     const bare = await resolveGenerateDirectoryInfo({ cwd: bareRoot, dshHome })
     assert.deepEqual(bare, { directory: join(dshHome, 'skills'), source: 'default-global' })
+
+    // Official npm/CLI installation path: cwd inside node_modules/@deepseek-ai/dsh.
+    const officialInstall = join(root, 'node_modules', '@deepseek-ai', 'dsh', 'lib')
+    await mkdir(officialInstall, { recursive: true })
+    const official = await resolveGenerateDirectoryInfo({ cwd: officialInstall, dshHome })
+    assert.deepEqual(official, { directory: join(dshHome, 'skills'), source: 'default-global' })
   } finally {
     await rm(root, { recursive: true, force: true })
     await rm(dshHome, { recursive: true, force: true })
